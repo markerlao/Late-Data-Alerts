@@ -1,0 +1,50 @@
+name: poll-feeds
+
+on:
+  schedule:
+    # off the :00 rush
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: poll-feeds
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get data-log branch into log/
+        run: |
+          if git fetch origin data-log; then
+            git worktree add log origin/data-log
+            git -C log checkout -B data-log
+          else
+            # first run, branch doesn't exist yet so the worktree starts empty
+            git worktree add --orphan -b data-log log
+          fi
+
+      - name: Poll feeds
+        run: python -m feeds.poller --log log/data/arrivals.csv
+
+      - name: Commit and push log
+        run: |
+          cd log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898208+github-actions[bot]@users.noreply.github.com"
+          # the poller only adds a row the first time it sees a new data date,
+          # so this commits at most about once a day
+          git add data/arrivals.csv
+          if ! git diff --cached --quiet; then
+            git commit -m "log arrivals $(date -u +%F)"
+            git push origin data-log
+          fi
