@@ -6,7 +6,7 @@ import os
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
 ECB_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
@@ -34,7 +34,7 @@ class EcbFxSource:
         # hourly cron is coarse, Last-Modified gives the real publish time
         last_modified = ""
         if header:
-            parsed = parsedate_to_datetime(header).astimezone(timezone.utc)
+            parsed = parsedate_to_datetime(header).astimezone(UTC)
             last_modified = parsed.strftime("%Y-%m-%dT%H:%M:%SZ")
         return data_date, last_modified
 
@@ -86,7 +86,7 @@ def main(argv=None):
             failed += 1
             continue
 
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         if log.record(source.name, data_date, now, last_modified):
             print(f"new: {source.name} {data_date} seen at {now}, modified {last_modified}")
         else:
