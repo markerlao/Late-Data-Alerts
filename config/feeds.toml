@@ -1,0 +1,10 @@
+# One entry per feed. name has to match the source name the poller writes in arrivals.csv.
+[[feed]]
+name = "ecb_fx"
+calendar = "TARGET"
+timezone = "Europe/Berlin"
+# times are in the feed's local timezone, so DST changes need no edits here
+expected_by = 16:00:00
+# late_after is the real cutoff, the gap from expected_by is slack
+# so a few slow minutes isn't an alert
+late_after = 16:30:00
