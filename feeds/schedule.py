@@ -5,7 +5,8 @@ import tomllib
 from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-CALENDARS = ["TARGET", "US", "SG"]
+from feeds.calendars import CALENDARS
+
 FIELDS = ["name", "calendar", "timezone", "expected_by", "late_after"]
 
 
