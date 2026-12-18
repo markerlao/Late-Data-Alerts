@@ -8,3 +8,7 @@ expected_by = 16:00:00
 # late_after is the real cutoff, the gap from expected_by is slack
 # so a few slow minutes isn't an alert
 late_after = 16:30:00
+# example consumers, there's no real downstream job yet
+consumers = ["eod_pnl", "fx_risk_report"]
+# high = a consumer is blocked if this is late (P&L can't close without FX)
+impact = "high"

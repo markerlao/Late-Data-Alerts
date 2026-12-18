@@ -7,7 +7,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from feeds.calendars import CALENDARS
 
-FIELDS = ["name", "calendar", "timezone", "expected_by", "late_after"]
+REQUIRED = ["name", "calendar", "timezone", "expected_by", "late_after"]
+OPTIONAL = ["consumers", "impact"]
+IMPACTS = ["high", "normal", "low"]
 
 
 def check_time(name, field, value):
@@ -21,11 +23,15 @@ def check_time(name, field, value):
 
 
 class FeedSchedule:
-    def __init__(self, name, calendar, timezone, expected_by, late_after):
+    def __init__(
+        self, name, calendar, timezone, expected_by, late_after, consumers=None, impact="normal"
+    ):
         if not isinstance(name, str) or not name.strip():
             raise ValueError(f"feed name must be a non-empty string, got {name!r}")
         if calendar not in CALENDARS:
-            raise ValueError(f"feed {name!r}: unknown calendar {calendar!r}, use one of {CALENDARS}")
+            raise ValueError(
+                f"feed {name!r}: unknown calendar {calendar!r}, use one of {CALENDARS}"
+            )
 
         if not isinstance(timezone, str):
             raise ValueError(f"feed {name!r}: timezone must be a string, got {timezone!r}")  # noqa: TRY004
@@ -39,11 +45,26 @@ class FeedSchedule:
         if late_after <= expected_by:
             raise ValueError(f"feed {name!r}: late_after must be later than expected_by")
 
+        if consumers is None:
+            consumers = []
+        if not isinstance(consumers, list):
+            raise ValueError(f"feed {name!r}: consumers must be a list of names, got {consumers!r}")  # noqa: TRY004
+        for consumer in consumers:
+            if not isinstance(consumer, str) or not consumer.strip():
+                raise ValueError(
+                    f"feed {name!r}: consumers must be non-empty strings, got {consumer!r}"
+                )
+
+        if impact not in IMPACTS:
+            raise ValueError(f"feed {name!r}: unknown impact {impact!r}, use one of {IMPACTS}")
+
         self.name = name
         self.calendar = calendar
         self.timezone = zone
         self.expected_by = expected_by
         self.late_after = late_after
+        self.consumers = list(consumers)
+        self.impact = impact
 
     def expected_at(self, day):
         return datetime.combine(day, self.expected_by, tzinfo=self.timezone)
@@ -64,9 +85,9 @@ def load_schedules(path):
     for number, entry in enumerate(entries, start=1):
         label = entry.get("name", f"#{number}")
         for field in entry:
-            if field not in FIELDS:
+            if field not in REQUIRED and field not in OPTIONAL:
                 raise ValueError(f"feed {label!r}: unknown field {field!r}")
-        for field in FIELDS:
+        for field in REQUIRED:
             if field not in entry:
                 raise ValueError(f"feed {label!r}: missing field {field!r}")
 

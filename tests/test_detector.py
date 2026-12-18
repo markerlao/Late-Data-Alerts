@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from feeds.detector import LatenessDetector, check_days, main, read_arrivals
+from feeds.detector import LatenessDetector, check_days, main, read_arrivals, run_checks
 from feeds.schedule import load_schedules
 
 # real config: ecb_fx, Berlin 16:00 expected, 16:30 late (15:00 / 15:30 UTC in winter)
@@ -120,6 +120,13 @@ def test_cli_output(tmp_path, capsys):
         "ecb_fx 2026-12-16 Wed unknown  [no Last-Modified, first seen after cutoff]",
         "ecb_fx 2026-12-17 Thu missing  +120m",
     ]
+
+
+def test_run_checks_default_start(tmp_path):
+    arrivals = read_arrivals(write_log(tmp_path))
+    schedules = load_schedules("config/feeds.toml")
+    checks = run_checks(arrivals, schedules, None, utc(date(2026, 12, 17), 17, 0))
+    assert [(c.feed, c.day.day) for c in checks] == [("ecb_fx", d) for d in (14, 15, 16, 17)]
 
 
 def test_cli_from(tmp_path, capsys):

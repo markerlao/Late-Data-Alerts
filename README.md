@@ -1,6 +1,6 @@
 # Late-Data-Alerts
 
-A small Python tool that notices when reference and market data feeds arrive late. So far it logs real release times for one feed and checks each day against that feed's due time, skipping weekends and holidays. It doesn't rank or send alerts yet.
+A small Python tool that notices when reference and market data feeds arrive late. So far it logs real release times for one feed and checks each day against that feed's due time, skipping weekends and holidays, and ranks the late and missing days by how bad they are. It doesn't send alerts yet.
 
 ## Data
 
@@ -13,7 +13,7 @@ The one feed so far is the [ECB daily euro FX reference rates](https://www.ecb.e
 | `last_modified_utc` | When the ECB published the file, from its HTTP header |
 | `first_seen_utc` | When the poller noticed it |
 
-The workflow is set to run hourly, but GitHub skips most of those runs. For the first seven data dates (8 to 16 Dec 2026), the ECB published 3 to 4 minutes before 16:00 Frankfurt time each day, while the poller saw the file between 41 minutes and almost 22 hours later. Lateness has to be judged on `last_modified_utc`, because `first_seen_utc` would make every one of those days look late.
+The workflow is set to run hourly, but GitHub skips most of those runs. For the first eight data dates (8 to 17 Dec 2026), the ECB published 3 to 4 minutes before 16:00 Frankfurt time each day, while the poller saw the file between 41 minutes and almost 22 hours later. Lateness has to be judged on `last_modified_utc`, because `first_seen_utc` would make every one of those days look late.
 
 ## Feed config
 
@@ -26,9 +26,13 @@ calendar = "TARGET"
 timezone = "Europe/Berlin"
 expected_by = 16:00:00
 late_after = 16:30:00
+consumers = ["eod_pnl", "fx_risk_report"]
+impact = "high"
 ```
 
 `calendar` says whose holidays apply: `TARGET` (ECB), `US` (New York Stock Exchange) or `SG` (Singapore public holidays). The dates come from the [holidays](https://github.com/vacanza/holidays) package. Both times are in the feed's own timezone, so they stay right when the clocks change. Data that lands between `expected_by` and `late_after` is slow but still fine.
+
+`consumers` and `impact` are optional. `consumers` lists who depends on the feed, and `impact` (`high`, `normal` or `low`, default `normal`) says how much it hurts them when the data is late. The two ECB consumers above are example names, since nothing downstream reads the feed yet.
 
 The loader stops with an error that names the feed if a field is missing, misspelled or doesn't make sense.
 
@@ -45,11 +49,31 @@ The detector gives every day since the start of the log one status:
 | `closed` | Weekend or holiday, so nothing is due |
 | `unknown` | The server sent no publish time and the poller first saw the file after the cutoff |
 
-Minutes late are counted from `expected_by`. All seven logged dates are `on_time`.
+Minutes late are counted from `expected_by`. All eight logged dates (8 to 17 Dec) are `on_time`.
 
-`missing` is only as good as the last poll. One minute after the cutoff, the log had no row yet on any of those seven days, so a check based on the log alone would have called all seven missing. Poll right before checking to avoid that. The ECB file only holds the latest day, so a day the poller skips completely also stays `missing`.
+`missing` is only as good as the last poll. One minute after the cutoff, the log had no row yet on any of those eight days, so a check based on the log alone would have called all eight missing. Poll right before checking to avoid that. The ECB file only holds the latest day, so a day the poller skips completely also stays `missing`.
 
 The check doesn't handle half days, or feeds that deliver the morning after their data date.
+
+## Severity
+
+Every `late`, `missing` or `unknown` day becomes an alert with one of four levels: `low`, `medium`, `high`, `critical`.
+
+| Step | Rule |
+|---|---|
+| Start from minutes late | under 60 is `low`, 60 to 239 is `medium`, 240 or more is `high` |
+| Still missing | one level up, because consumers have nothing to work with yet |
+| `impact = "high"` | one level up |
+| `impact = "low"` | one level down |
+| `unknown` | always `low`, since there's no proof it was late |
+
+Levels stop at `low` and `critical`. The queue puts the highest level first. Inside a level, missing comes before late and late before unknown, then more minutes late, then the newer day.
+
+```
+high     ecb_fx 2026-12-17 Thu missing  +31m  -> eod_pnl, fx_risk_report  (31m late, still missing, high impact)
+```
+
+That line is what the log alone gives at 15:31 UTC on 17 Dec, one minute after the cutoff. Replaying that moment for each of the eight logged days gives a `high` alert every time, and every one is false: the file was out before 16:00 but the poller hadn't seen it yet. As with the lateness check, poll right before ranking. On the full log the queue is empty.
 
 ## How to run
 
@@ -61,6 +85,7 @@ git fetch origin data-log
 git show origin/data-log:data/arrivals.csv > arrivals.csv
 python -m feeds.poller --log arrivals.csv     # poll the ECB once
 python -m feeds.detector --log arrivals.csv   # one status per day
+python -m feeds.severity --log arrivals.csv   # ranked alert queue
 ```
 
 Add `--as-of 2026-12-16T15:00:00Z` to see what the detector would have said at that moment. To print each feed's window in local time and UTC:

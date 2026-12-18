@@ -65,6 +65,31 @@ def test_bad_config_raises(tmp_path, old, new, word):
         load_schedules(path)
 
 
+@pytest.mark.parametrize(
+    "extra, word",
+    [
+        ('impact = "urgent"', "impact"),
+        ('consumers = "eod_pnl"', "consumers"),
+        ('consumers = ["eod_pnl", ""]', "consumers"),
+    ],
+)
+def test_bad_optional_fields(tmp_path, extra, word):
+    with pytest.raises(ValueError, match=word):
+        load_schedules(write_config(tmp_path, GOOD + extra))
+
+
+def test_optional_fields_default(tmp_path):
+    feed = load_schedules(write_config(tmp_path, GOOD))["x"]
+    assert feed.consumers == []
+    assert feed.impact == "normal"
+
+
+def test_real_config_has_consumers():
+    feed = load_schedules("config/feeds.toml")["ecb_fx"]
+    assert feed.consumers == ["eod_pnl", "fx_risk_report"]
+    assert feed.impact == "high"
+
+
 def test_bad_config_names_the_feed(tmp_path):
     path = write_config(tmp_path, GOOD.replace("late_after =", "late_afer ="))
     with pytest.raises(ValueError, match="'x'"):
