@@ -118,6 +118,17 @@ def format_check(check, width):
     return line.rstrip()
 
 
+def run_checks(arrivals, schedules, start, as_of):
+    checks = []
+    for schedule in schedules.values():
+        feed_start = start
+        if feed_start is None:
+            days = [day for source, day in arrivals if source == schedule.name]
+            feed_start = min(days) if days else as_of.astimezone(schedule.timezone).date()
+        checks.extend(check_days(schedule, arrivals, feed_start, as_of))
+    return checks
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--log", default="data/arrivals.csv")
@@ -135,13 +146,8 @@ def main(argv=None):
     schedules = load_schedules(args.config)
     width = max(len(name) for name in schedules)
 
-    for schedule in schedules.values():
-        start = args.start
-        if start is None:
-            days = [day for source, day in arrivals if source == schedule.name]
-            start = min(days) if days else as_of.astimezone(schedule.timezone).date()
-        for check in check_days(schedule, arrivals, start, as_of):
-            print(format_check(check, width))
+    for check in run_checks(arrivals, schedules, args.start, as_of):
+        print(format_check(check, width))
     return 0
 
 
