@@ -4,3 +4,5 @@ __pycache__/
 .venv/
 log/
 /arrivals.csv
+/alert_state.json
+/sim_state.json
