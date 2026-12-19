@@ -1,6 +1,6 @@
 # Late-Data-Alerts
 
-A small Python tool that notices when reference and market data feeds arrive late. So far it logs real release times for one feed and checks each day against that feed's due time, skipping weekends and holidays, and ranks the late and missing days by how bad they are. It doesn't send alerts yet.
+A small Python tool that notices when reference and market data feeds arrive late. So far it logs real release times for one feed and checks each day against that feed's due time, skipping weekends and holidays, ranks the late and missing days by how bad they are, and decides who hears about each one. It prints the messages and doesn't post them anywhere yet.
 
 ## Data
 
@@ -28,11 +28,12 @@ expected_by = 16:00:00
 late_after = 16:30:00
 consumers = ["eod_pnl", "fx_risk_report"]
 impact = "high"
+owner = "fx-data-oncall"
 ```
 
 `calendar` says whose holidays apply: `TARGET` (ECB), `US` (New York Stock Exchange) or `SG` (Singapore public holidays). The dates come from the [holidays](https://github.com/vacanza/holidays) package. Both times are in the feed's own timezone, so they stay right when the clocks change. Data that lands between `expected_by` and `late_after` is slow but still fine.
 
-`consumers` and `impact` are optional. `consumers` lists who depends on the feed, and `impact` (`high`, `normal` or `low`, default `normal`) says how much it hurts them when the data is late. The two ECB consumers above are example names, since nothing downstream reads the feed yet.
+`consumers`, `impact` and `owner` are optional. `consumers` lists who depends on the feed, and `impact` (`high`, `normal` or `low`, default `normal`) says how much it hurts them when the data is late. `owner` is the team that fixes it. The two ECB consumers and the owner above are example names, since nothing downstream reads the feed yet.
 
 The loader stops with an error that names the feed if a field is missing, misspelled or doesn't make sense.
 
@@ -75,6 +76,32 @@ high     ecb_fx 2026-12-17 Thu missing  +31m  -> eod_pnl, fx_risk_report  (31m l
 
 That line is what the log alone gives at 15:31 UTC on 17 Dec, one minute after the cutoff. Replaying that moment for each of the eight logged days gives a `high` alert every time, and every one is false: the file was out before 16:00 but the poller hadn't seen it yet. As with the lateness check, poll right before ranking. On the full log the queue is empty.
 
+## Routing and dedup
+
+Each alert goes to one place, picked by its level:
+
+| Level | Where it goes |
+|---|---|
+| `critical`, `high` | Pages the feed's `owner` |
+| `medium` | Posted in the alerts channel, tagging the owner |
+| `low` | The daily digest |
+
+A feed with no `owner` goes to `data-alerts`.
+
+The router remembers the level it last sent for each feed and day in `alert_state.json`. The same feed and day only sends again if its level goes up. That way a check that runs every hour sends one message for a missing file instead of one per run, and a missing day that later turns up late stays quiet unless it got worse. Messages look like this:
+
+```
+page     [HIGH] ecb_fx 2026-12-18 still missing, 31m past 16:00 Europe/Berlin | paging @fx-data-oncall | blocks eod_pnl, fx_risk_report
+```
+
+That one is false too: it's the log alone at 15:31 UTC on 18 Dec, before the poller had seen a file that came out at 15:56 Frankfurt time. `--poll` runs the poller right before the check for this reason. On the full log the router sends nothing.
+
+## Simulated incidents
+
+The real feed hasn't been late once, so `feeds/simulate.py` makes a fake log to test against. It covers four feeds in `config/sim_feeds.toml` (only `ecb_fx` is real) over business days from 2 Nov to 18 Dec 2026, with a fixed seed. Each feed-day gets one outcome: on time, slow but before the cutoff, late by up to 10 hours, missing, or on time or late with no publish time in the header. The poller delay is random too, between 5 minutes and 10 hours.
+
+The true answer for each day comes from the made-up publish time and the cutoff, written to `sim/incidents.csv`. The simulator doesn't import the detector, so the detector can be graded against it. With seed 7 there are 137 feed-days: 122 fine, 11 late and 4 missing.
+
 ## How to run
 
 You need Python 3.12 or newer.
@@ -86,9 +113,17 @@ git show origin/data-log:data/arrivals.csv > arrivals.csv
 python -m feeds.poller --log arrivals.csv     # poll the ECB once
 python -m feeds.detector --log arrivals.csv   # one status per day
 python -m feeds.severity --log arrivals.csv   # ranked alert queue
+python -m feeds.router --log arrivals.csv --poll   # poll, then print new alerts
 ```
 
-Add `--as-of 2026-12-16T15:00:00Z` to see what the detector would have said at that moment. To print each feed's window in local time and UTC:
+Add `--as-of 2026-12-16T15:00:00Z` to see what the detector would have said at that moment. To rebuild the simulated set and route it:
+
+```bash
+python -m feeds.simulate
+python -m feeds.router --log sim/arrivals.csv --config config/sim_feeds.toml --from 2026-11-02 --state sim_state.json
+```
+
+To print each feed's window in local time and UTC:
 
 ```bash
 python -m feeds.schedule --day 2026-12-16
@@ -116,5 +151,6 @@ Built with AI coding assistance. The design decisions below are mine.
 - Why store times in the feed's own timezone instead of UTC?
 - Why can a day be unknown instead of late?
 - Why this severity rule?
+- Why dedup on feed and day, and only re-send when the level goes up?
 - What would you change if this watched 200 feeds instead of a handful?
 -->
