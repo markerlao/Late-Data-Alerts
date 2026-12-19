@@ -1,0 +1,40 @@
+# made-up feeds for the simulated incident set, only ecb_fx is real
+[[feed]]
+name = "ecb_fx"
+calendar = "TARGET"
+timezone = "Europe/Berlin"
+expected_by = 16:00:00
+late_after = 16:30:00
+consumers = ["eod_pnl", "fx_risk_report"]
+impact = "high"
+owner = "fx-data-oncall"
+
+[[feed]]
+name = "us_eod_prices"
+calendar = "US"
+timezone = "America/New_York"
+expected_by = 17:30:00
+late_after = 18:00:00
+consumers = ["eod_pnl"]
+impact = "high"
+owner = "market-data-oncall"
+
+[[feed]]
+name = "sg_ref_data"
+calendar = "SG"
+timezone = "Asia/Singapore"
+expected_by = 08:00:00
+late_after = 08:30:00
+consumers = ["sg_trade_booking"]
+impact = "normal"
+owner = "ref-data-team"
+
+[[feed]]
+name = "vendor_ratings"
+calendar = "US"
+timezone = "America/New_York"
+expected_by = 07:00:00
+late_after = 09:00:00
+consumers = ["credit_report"]
+impact = "low"
+owner = "credit-data"
