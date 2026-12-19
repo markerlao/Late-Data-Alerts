@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from feeds.calendars import CALENDARS
 
 REQUIRED = ["name", "calendar", "timezone", "expected_by", "late_after"]
-OPTIONAL = ["consumers", "impact"]
+OPTIONAL = ["consumers", "impact", "owner"]
 IMPACTS = ["high", "normal", "low"]
 
 
@@ -24,7 +24,15 @@ def check_time(name, field, value):
 
 class FeedSchedule:
     def __init__(
-        self, name, calendar, timezone, expected_by, late_after, consumers=None, impact="normal"
+        self,
+        name,
+        calendar,
+        timezone,
+        expected_by,
+        late_after,
+        consumers=None,
+        impact="normal",
+        owner=None,
     ):
         if not isinstance(name, str) or not name.strip():
             raise ValueError(f"feed name must be a non-empty string, got {name!r}")
@@ -58,6 +66,9 @@ class FeedSchedule:
         if impact not in IMPACTS:
             raise ValueError(f"feed {name!r}: unknown impact {impact!r}, use one of {IMPACTS}")
 
+        if owner is not None and (not isinstance(owner, str) or not owner.strip()):
+            raise ValueError(f"feed {name!r}: owner must be a non-empty string, got {owner!r}")
+
         self.name = name
         self.calendar = calendar
         self.timezone = zone
@@ -65,6 +76,7 @@ class FeedSchedule:
         self.late_after = late_after
         self.consumers = list(consumers)
         self.impact = impact
+        self.owner = owner
 
     def expected_at(self, day):
         return datetime.combine(day, self.expected_by, tzinfo=self.timezone)

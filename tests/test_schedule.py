@@ -112,3 +112,20 @@ def test_main_prints_one_line_per_feed(capsys):
     out = capsys.readouterr().out
     assert out.count("\n") == 1
     assert "ecb_fx TARGET 2026-12-16 expected 16:00 CET (15:00 UTC)" in out
+
+
+def test_owner_defaults_to_none(tmp_path):
+    feed = load_schedules(write_config(tmp_path, GOOD))["x"]
+    assert feed.owner is None
+
+
+def test_owner_loads(tmp_path):
+    feed = load_schedules(write_config(tmp_path, GOOD + 'owner = "team-a"\n'))["x"]
+    assert feed.owner == "team-a"
+    assert load_schedules("config/feeds.toml")["ecb_fx"].owner == "fx-data-oncall"
+
+
+@pytest.mark.parametrize("owner", ['""', '"  "', "5"])
+def test_bad_owner_raises(tmp_path, owner):
+    with pytest.raises(ValueError, match="owner"):
+        load_schedules(write_config(tmp_path, GOOD + f"owner = {owner}\n"))

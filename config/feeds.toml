@@ -12,3 +12,5 @@ late_after = 16:30:00
 consumers = ["eod_pnl", "fx_risk_report"]
 # high = a consumer is blocked if this is late (P&L can't close without FX)
 impact = "high"
+# example team name, like the consumers
+owner = "fx-data-oncall"
