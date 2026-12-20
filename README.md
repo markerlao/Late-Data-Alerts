@@ -1,6 +1,24 @@
 # Late-Data-Alerts
 
-A small Python tool that notices when reference and market data feeds arrive late. So far it logs real release times for one feed and checks each day against that feed's due time, skipping weekends and holidays, ranks the late and missing days by how bad they are, and decides who hears about each one. It prints the messages and doesn't post them anywhere yet.
+A small Python tool that notices when reference and market data feeds arrive late. It logs real release times for one feed, checks each day against that feed's due time (skipping weekends and holidays), ranks the late and missing days by how bad they are, and decides who hears about each one. It prints the messages and doesn't post them anywhere yet. A Streamlit board shows the status grid, the alert queue and what would be sent, and an eval script compares it with a plain "is the file there yet?" cron.
+
+![Feed status board](docs/img/board.png)
+
+```mermaid
+flowchart LR
+    ECB[ECB daily FX XML] --> P[poller.py]
+    P --> L[(data/arrivals.csv on data-log)]
+    L --> D[LatenessDetector]
+    C[config/feeds.toml] --> D
+    D --> S[SeverityRanker]
+    S --> R[AlertDeduper + AlertRouter]
+    R --> M[page / channel / digest]
+    SIM[simulate.py] --> E[evaluate.py]
+    L --> E
+    E --> RES[results/eval_*.csv]
+    ECB --> REC[reconcile.py]
+    ER[open.er-api.com] --> REC
+```
 
 ## Data
 
@@ -102,6 +120,40 @@ The real feed hasn't been late once, so `feeds/simulate.py` makes a fake log to 
 
 The true answer for each day comes from the made-up publish time and the cutoff, written to `sim/incidents.csv`. The simulator doesn't import the detector, so the detector can be graded against it. With seed 7 there are 137 feed-days: 122 fine, 11 late and 4 missing.
 
+## Results
+
+`feeds/evaluate.py` replays a check every hour at :17 UTC (the poller's cron minute) and counts every message two systems would send:
+
+- the tool: detector, severity and router, with dedup state kept between runs
+- a naive cron: every weekday hour after `expected_by`, if today's file isn't in the log, send a message. No slack, no dedup, no holiday calendar.
+
+Each runs in two modes. `log_only` reads the arrival log as the poller wrote it, so it inherits the poller's delays. `poll_first` acts as if the poller ran right before each check, which is what `router --poll` does.
+
+On the simulated set (4 feeds, 2 Nov to 18 Dec 2026, 137 feed-days, 15 of them late or missing):
+
+| Mode | System | Messages | Feed-days alerted | Bad days caught | Precision (feed-days) | Recall |
+|---|---|---|---|---|---|---|
+| poll_first | tool | 26 | 17 | 15 of 15 | 88.2% | 100% |
+| poll_first | naive | 158 | 24 | 15 of 15 | 62.5% | 100% |
+| log_only | tool | 184 | 116 | 15 of 15 | 12.9% | 100% |
+| log_only | naive | 744 | 134 | 15 of 15 | 11.2% | 100% |
+
+With polling first, the tool sends 83.5% fewer messages than the naive cron and catches the same 15 incidents. The 2 extra feed-days it flags are files with no publish time that the poller saw after the cutoff, which come out as `unknown` at `low`. Without polling first, both systems drown in false "missing" alerts, because the log is hours behind the feed.
+
+On the real ECB log (9 business days, 8 to 18 Dec 2026), nothing was late or missing, so every message is a false alarm. Reading the log alone, the naive cron sends 46 and the tool 7. With polling first, both send 0.
+
+![Messages sent, naive vs tool](docs/img/eval.png)
+
+![ECB publish times and when the poller saw them](docs/img/arrivals.png)
+
+Limits: the incidents are simulated, because the real feed hasn't been late once. The simulator draws publish times on its own and doesn't import the detector, but I picked its outcome mix, so the numbers say more about the rules than about real vendor behaviour.
+
+## Reconciliation
+
+`feeds/reconcile.py` compares the ECB EUR/USD rate with the one from [open.er-api.com](https://open.er-api.com) (free, no key) and flags a gap above 100 basis points. The two sources fix at different times of day, so gaps of a few dozen bps are normal. A wrong, stale or inverted rate would be far past 1%. It exits 2 on a breach, and with `--out` it appends a row to a CSV. The showcase workflow runs it and keeps the rows in `results/reconcile.csv`.
+
+What each alert means and who acts on it is in [RUNBOOK.md](RUNBOOK.md).
+
 ## How to run
 
 You need Python 3.12 or newer.
@@ -122,6 +174,24 @@ Add `--as-of 2026-12-16T15:00:00Z` to see what the detector would have said at t
 python -m feeds.simulate
 python -m feeds.router --log sim/arrivals.csv --config config/sim_feeds.toml --from 2026-11-02 --state sim_state.json
 ```
+
+To rerun the eval and the reconciliation check:
+
+```bash
+python -m feeds.evaluate --log sim/arrivals.csv --config config/sim_feeds.toml \
+  --incidents sim/incidents.csv --start 2026-11-02 --end 2026-12-18
+python -m feeds.evaluate --log arrivals.csv --config config/feeds.toml --start 2026-12-08 --end 2026-12-18
+python -m feeds.reconcile
+```
+
+To open the board:
+
+```bash
+pip install -r app/requirements.txt
+streamlit run app/main.py
+```
+
+The board reads the real log straight from the `data-log` branch on GitHub and falls back to the simulated set if it can't. The `showcase` workflow (manual) reruns the eval and the reconciliation check, redraws the charts and takes the board screenshot.
 
 To print each feed's window in local time and UTC:
 
