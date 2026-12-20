@@ -1,0 +1,5 @@
+label,mode,system,messages,days_alerted,bad_days,caught,day_precision,recall,message_precision,noise_reduction
+real,log_only,tool,7,7,0,0,0.0,,0.0,0.8478
+real,log_only,naive,46,9,0,0,0.0,,0.0,
+real,poll_first,tool,0,0,0,0,,,,
+real,poll_first,naive,0,0,0,0,,,,
