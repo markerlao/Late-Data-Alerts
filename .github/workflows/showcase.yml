@@ -1,0 +1,52 @@
+# Rebuilds the eval results, charts and board screenshot from the live data-log branch.
+name: showcase
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  showcase:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt -r app/requirements.txt matplotlib==3.11.2 playwright==1.63.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Get the real arrival log
+        run: |
+          git fetch origin data-log
+          git show origin/data-log:data/arrivals.csv > arrivals.csv
+      - name: Evaluate
+        run: |
+          python -m feeds.evaluate --log sim/arrivals.csv --config config/sim_feeds.toml \
+            --incidents sim/incidents.csv --start 2026-11-02 --end 2026-12-18 \
+            --label sim --out results/eval_sim.csv
+          python -m feeds.evaluate --log arrivals.csv --config config/feeds.toml \
+            --start 2026-12-08 --end "$(date -u -d yesterday +%F)" \
+            --label real --out results/eval_real.csv
+      # a breach exits 2, we still want the rest to run and the row recorded
+      - run: python -m feeds.reconcile --out results/reconcile.csv || true
+      - run: python scripts/make_charts.py --arrivals arrivals.csv
+      - name: Start the app
+        run: |
+          streamlit run app/main.py --server.headless true --server.port 8501 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8501/_stcore/health && exit 0
+            sleep 2
+          done
+          echo "app did not start"
+          exit 1
+      - run: python scripts/screenshot_app.py
+      - name: Commit results
+        run: |
+          git config user.name "Marcus Lau"
+          git config user.email "marcuslauzhixian@gmail.com"
+          git add docs/img/ results/
+          git diff --cached --quiet || (git commit -m "update eval results and screenshots" && git push)
